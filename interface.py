@@ -564,7 +564,23 @@ class App:
         self.root.destroy()
 
 
+def set_window_icon(root):
+    icon = os.path.join(BASE_DIR, "icone.ico")
+    #.ico files only work as window icons on windows
+    if os.name != "nt" or not os.path.exists(icon):
+        return
+    try:
+        #without this, windows groups the window under python and shows the python icon in the taskbar
+        import ctypes
+        ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID("NotificadorIPVA")
+        #default= also puts the icon on the message boxes and the file picker
+        root.iconbitmap(default=icon)
+    except Exception:
+        pass
+
+
 if __name__ == "__main__":
     root = tk.Tk()
+    set_window_icon(root)
     App(root)
     root.mainloop()
