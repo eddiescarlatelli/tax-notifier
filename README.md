@@ -66,3 +66,16 @@ Spreadsheet structure:
   
 
       
+
+### Windows installer
+The `installer` folder builds a `setup.exe` for the end user. It installs Python (with pandas, requests and pytz), Node.js and MyZap inside `%LOCALAPPDATA%\NotificadorIPVA` (no administrator needed) and creates a "Notificador de IPVA" shortcut on the desktop.
+
+To build it, on a Windows machine:
+  1. Install [Inno Setup 6](https://jrsoftware.org/isdl.php);
+  2. Fill in `API_TOKEN`, `SESSION`, `SESSION_KEY` and `ADMIN` in `tax-notifier.py`;
+  3. Copy your working MyZap folder, with its `.env`, to `installer\myzap` (`node_modules` and `tokens` are left out automatically);
+  4. Optional: put an `icone.ico` next to `interface.py` to use it as the shortcut and installer icon;
+  5. Run, inside the `installer` folder:
+     - `powershell -ExecutionPolicy Bypass -File build.ps1`
+
+The installer is created in `installer\output\Instalador-Notificador-IPVA.exe`. The end user's computer needs internet during the install (for `pip install` and `npm install`). If something fails, the details are in `%LOCALAPPDATA%\NotificadorIPVA\setup\install.log`.

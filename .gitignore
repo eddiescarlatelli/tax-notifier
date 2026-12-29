@@ -1,0 +1,8 @@
+__pycache__/
+#files the program creates while it runs
+config.json
+myzap.log
+#installer build: downloaded dependencies, the copied MyZap (has the .env with the token) and the generated setup
+installer/deps/
+installer/myzap/
+installer/output/

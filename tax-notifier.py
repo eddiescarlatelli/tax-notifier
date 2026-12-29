@@ -4,6 +4,7 @@ from datetime import datetime
 import time
 import pytz
 import random
+import base64
 
 #initial configs
 LOCAL_SERVER = "http://127.0.0.1:3333"
@@ -62,11 +63,49 @@ def send_message(number, message):
         print(f"Erro : {e}")
         return False, None
 
-def result_datasheet():
+def start_session():
+    #same as the curl POST /start from the README, it opens the session in the myzap server so it can generate the qr code
+    headers = {
+        "Content-Type": "application/json",
+        "apitoken": API_TOKEN,
+        "sessionkey": SESSION_KEY
+    }
+    try:
+        requests.post(f"{LOCAL_SERVER}/start", json={"session": SESSION}, headers=headers, timeout=60)
+    except requests.exceptions.ReadTimeout:
+        #the server can take a while to answer while it opens the browser, the qr code may still be generated, so it keeps going
+        pass
+
+
+def get_qr_code():
+    #same as the curl GET /getQrCode from the README, returns the png bytes of the qr code or None if it isnt ready yet
+    headers = {"apitoken": API_TOKEN}
+    params = {"session": SESSION, "sessionkey": SESSION_KEY}
+    response = requests.get(f"{LOCAL_SERVER}/getQrCode", params=params, headers=headers, timeout=30)
+
+    #png files always start with these bytes, so if they are there the qr code is ready
+    if response.content.startswith(b"\x89PNG"):
+        return response.content
+
+    #some versions of the api send the qr code inside a json as base64 text
+    try:
+        data = response.json()
+    except ValueError:
+        return None
+    qr = data.get("qrcode") or data.get("qrCode") or data.get("base64Qr") or ""
+    if isinstance(qr, str) and "base64," in qr:
+        return base64.b64decode(qr.split("base64,", 1)[1])
+    return None
+
+
+#the file can be passed by the graphic interface, if not it uses the default path
+def result_datasheet(file = "D:\\Escritorio\\IPVA_2026_filtered.csv"):
 
     #reads the file to check phone numbers
-    file = "D:\\Escritorio\\IPVA_2026_filtered.csv"
     df = pd.read_csv(file,encoding = "ISO-8859-1", sep = ';')
+
+    #renames the 'Modêlo' column to 'Modelo', the accent can be read wrong depending on how the csv was saved, so it matches the start of the name
+    df = df.rename(columns={col: 'Modelo' for col in df.columns if col.strip().lower().startswith('mod')})
     
     #fills the empty cells with empty string to avoid errors in the loop ahead
     df = df.fillna('')
@@ -85,9 +124,7 @@ def result_datasheet():
         df['Horario'] = ''
 
     #creates variables for progress check
-    total = len(df)
     sent_today = 0
-    total_sent = len(df[df['Status'] == 'Enviado'])
     invalid = 0
     
     #lists of greetings and connectors to make the message seem more humane and not bot-like
@@ -95,13 +132,14 @@ def result_datasheet():
     connectors = ["aqui e o", "e o","sou o"]
     
     #creating variables for error checking and taking out the year that is hardcoded
-    error_detection = 0
+    #keeps the rows that failed in a row, so they can be cleared if the API disconnects
+    failed_streak = []
     current_year = datetime.now().year
     tax_free = current_year - 15
 
     for index, row in df.iterrows():
         #checks if the model year of the car is 15 years old or greater, if it is the car doesnt pay taxes
-        if row.iloc[3] < tax_free:
+        if int(row['Modelo']) < tax_free:
             df.at[index, 'Status'] = 'Isento'
             continue
         
@@ -160,13 +198,13 @@ def result_datasheet():
             df.at[index,'Status'] = 'Enviado'
             df.at[index,'Horario'] = formatted_datetime
             sent_today+=1
-            error_detection = 0
+            failed_streak = []
 
         else:
             #if the message is not sent we put the invalid number label in the status column so the client knows that this number wasnt notified
             df.at[index,'Status'] = 'Numero Invalido'
             invalid+=1
-            error_detection+=1
+            failed_streak.append(index)
         #puts a timer at every 65 numbers so that Meta wont see as a spamming bot
         if sent_today > 0 and sent_today % 65 == 0:
             time.sleep(300)
@@ -175,18 +213,25 @@ def result_datasheet():
         time.sleep(random.randint(30,40))
         
         #if the API disconnects it will see every number as invalid, so we add this check so the program ends
-        if error_detection >= 10:
+        if len(failed_streak) >= 10:
             print("API desconectada")
-            #creates a variable to check what is most likely the first occurrence after the API disconnects
-            false_invalid = index - 10
-            #erases all the "wrong" invalids, so it tries again the next time it runs
-            for i in range(false_invalid + 1, index + 1):
+            #erases exactly the rows that failed in a row (skipping exempt rows in between), so they are tried again the next time it runs
+            for i in failed_streak:
                 df.at[i, 'Status'] = ''
+            #those rows were not really invalid, so they don't count in the report
+            invalid -= len(failed_streak)
 
             break
     
     #at the end of the loop sends a report to the administrator so it knows how the program ran
-    admin_message = f"REPORT:\nEnviados hoje: {sent_today};\nInvalidos: {invalid};\nRestantes:{total - (total_sent + sent_today + invalid)}"
+    #the totals are counted from the spreadsheet itself, so they include the previous runs
+    total_sent = (df['Status'] == 'Enviado').sum()
+    total_invalid = (df['Status'] == 'Numero Invalido').sum()
+    total_exempt = (df['Status'] == 'Isento').sum()
+    remaining = (df['Status'] == '').sum()
+    admin_message = (f"REPORT:\nEnviados hoje: {sent_today};\nInvalidos hoje: {invalid};\n"
+                     f"Total enviados: {total_sent};\nTotal invalidos: {total_invalid};\n"
+                     f"Isentos: {total_exempt};\nRestantes: {remaining}")
     send_message(ADMIN, admin_message)
         
 
