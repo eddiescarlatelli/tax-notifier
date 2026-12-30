@@ -1,18 +1,18 @@
 import pandas as pd
 import re
 
-#first step is to sort the datasheet using the final digit of the 'Placa' column
-#in order to do that use an auxiliary column and use the RIGHTB()/RIGHT() function from Excel/Sheets
-#select the whole datasheet and go to data > sort range > advanced range
-#check data has header row box and sort ascending selecting the auxiliary column and sort
-#delete column
-
 #check path for datasheet
 
 df = pd.read_csv("/Users/eduardoscarlatelli/Documents/DespachanteMiranda/IPVA 2026.csv",encoding = "ISO-8859-1", sep = ';')
 
 #drops the 'Placa' column empty values, as you can't know when the client will need to be notified
 df = df.dropna(subset=['Placa'])
+
+#sorts the datasheet by the final digit of the 'Placa' column, the same as the auxiliary column with RIGHT() in Excel
+#the plate is cleaned first (spaces and the hyphen in ABC-1234), the old and the Mercosul plates (ABC1D23) both end with a digit
+df['Final'] = df['Placa'].astype(str).str.strip().str.replace('-', '', regex=False).str[-1]
+#stable keeps the original order of the rows that have the same final digit
+df = df.sort_values('Final', kind='stable').drop(columns='Final')
 
 #drop some content that isnt relevant in my case
 
