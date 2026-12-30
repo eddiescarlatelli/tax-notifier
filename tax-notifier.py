@@ -5,6 +5,7 @@ import time
 import pytz
 import random
 import base64
+import re
 
 #initial configs
 LOCAL_SERVER = "http://127.0.0.1:3333"
@@ -115,11 +116,21 @@ def delete_session():
         return False
 
 
+def clean_phone(value):
+    #the spreadsheet comes with numbers like (21)91234-5678, 2191234-5678 or 2(21)9123-45678, so only the digits are kept
+    #a number read as float ends with .0, which is taken out first so the 0 doesnt become a digit
+    text = str(value).strip()
+    if text.endswith('.0'):
+        text = text[:-2]
+    return re.sub(r'\D', '', text)
+
+
 #the file can be passed by the graphic interface, if not it uses the default path
 def result_datasheet(file = "D:\\Escritorio\\IPVA_2026_filtered.csv"):
 
     #reads the file to check phone numbers
-    df = pd.read_csv(file,encoding = "ISO-8859-1", sep = ';')
+    #every column is read as text: numbers dont become floats (21912345678.0) and empty columns dont break the fillna below
+    df = pd.read_csv(file,encoding = "ISO-8859-1", sep = ';', dtype = str)
 
     #renames the 'Modêlo' column to 'Modelo', the accent can be read wrong depending on how the csv was saved, so it matches the start of the name
     df = df.rename(columns={col: 'Modelo' for col in df.columns if col.strip().lower().startswith('mod')})
@@ -127,18 +138,24 @@ def result_datasheet(file = "D:\\Escritorio\\IPVA_2026_filtered.csv"):
     #fills the empty cells with empty string to avoid errors in the loop ahead
     df = df.fillna('')
 
-    #transforms the float numbers in the columns as strings and delete the .0 at the end
+    #transforms the float numbers in the columns as strings and delete the .0 at the end (only at the end, a .0 in the middle is kept)
+    #the rest of the formatting is kept in the spreadsheet, the numbers are cleaned only when sending (clean_phone)
     if 'Fax ou Cel' in df.columns:
-        df['Fax ou Cel'] = df['Fax ou Cel'].astype(str).str.replace('.0', '', regex=False)
+        df['Fax ou Cel'] = df['Fax ou Cel'].astype(str).str.replace(r'\.0$', '', regex=True)
     
     if 'TelRes' in df.columns:
-        df['TelRes'] = df['TelRes'].astype(str).str.replace('.0', '', regex=False)
+        df['TelRes'] = df['TelRes'].astype(str).str.replace(r'\.0$', '', regex=True)
     
     #creates the Status and Timestamp columns for internal control later 
     if 'Status' not in df.columns:
         df['Status'] = ''
     if 'Horario' not in df.columns:
         df['Horario'] = ''
+
+    #sorts by the final digit of the plate, so the messages go in the order of the due dates and the saved spreadsheet stays sorted
+    #stable keeps the original order of the rows with the same final digit
+    df['Final'] = df['Placa'].astype(str).str.strip().str.replace('-', '', regex=False).str[-1:]
+    df = df.sort_values('Final', kind='stable').drop(columns='Final').reset_index(drop=True)
 
     #creates variables for progress check
     sent_today = 0
@@ -165,7 +182,13 @@ def result_datasheet(file = "D:\\Escritorio\\IPVA_2026_filtered.csv"):
         #the program is run a number of times so Meta doesnt block the number, so if the column Status is empty, thats where it has to begin from
         if row['Status'] != '':
             continue
-        
+
+        #the due date comes from the final digit of the plate, an empty or wrong plate would stop the whole program
+        final = str(row['Placa']).strip().replace('-', '')[-1:]
+        if final not in placas:
+            df.at[index, 'Status'] = 'Placa Invalida'
+            continue
+
         #breaks the loop if it reaches the daily load
         if sent_today >= MAX_DAILY_LOAD:
             break
@@ -174,11 +197,11 @@ def result_datasheet(file = "D:\\Escritorio\\IPVA_2026_filtered.csv"):
         greeting = random.choice(greetings)
         connector = random.choice(connectors)
 
-        number = str(row['Fax ou Cel'])
-        tel_res = str(row.get('TelRes',''))
+        number = clean_phone(row['Fax ou Cel'])
+        tel_res = clean_phone(row.get('TelRes',''))
         name = row['Nome'].split()[0]
         #sets up the message to be sent
-        message = f"{greeting}, {name} {connector} Jorginho Miranda, tudo bem? Seu veiculo {row['Marca']} com placa {row['Placa']} e RENAVAM {row['Renavam']} tem o IPVA vencendo dia {placas[row['Placa'][-1]]}."
+        message = f"{greeting}, {name} {connector} Jorginho Miranda, tudo bem? Seu veiculo {row['Marca']} com placa {row['Placa']} e RENAVAM {row['Renavam']} tem o IPVA vencendo dia {placas[final]}."
 
         sent = False
         timestamp = None
