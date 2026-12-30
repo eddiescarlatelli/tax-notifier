@@ -104,12 +104,32 @@ class App:
                       "2. Clique em \"Gerar QR Code\" e aguarde.\n"
                       "3. No celular: WhatsApp > Aparelhos conectados > Conectar aparelho.\n"
                       "4. Depois de escanear, clique em \"Continuar\".",
-                 bg=WHITE, fg=TEXT, justify="left", font=("Segoe UI", 10)).pack(pady=(0, 12))
+                 bg=WHITE, fg=TEXT, justify="left", font=("Segoe UI", 10)).pack(pady=(0, 10))
+
+        #session settings, they are inputs because a new session has to be created if whatsapp bans or disconnects the number
+        fields = tk.Frame(self.session_frame, bg=WHITE)
+        fields.pack(pady=(0, 10))
+        self.session_vars = {}
+        labels = [("api_token", "Token da API"), ("session", "Nome da sessão"), ("session_key", "Chave da sessão"),
+                  ("admin", "Número do administrador")]
+        for col, (key, text) in enumerate(labels):
+            tk.Label(fields, text=text, bg=WHITE, fg=GREEN_DARK,
+                     font=("Segoe UI", 9, "bold")).grid(row=0, column=col, sticky="w", padx=6)
+            var = tk.StringVar(value=self.config.get(key, ""))
+            tk.Entry(fields, textvariable=var, width=20, relief="flat", bg=WHITE, fg=TEXT,
+                     highlightthickness=1, highlightbackground=GREEN,
+                     highlightcolor=GREEN_DARK).grid(row=1, column=col, padx=6, ipady=4)
+            self.session_vars[key] = var
+        tk.Label(fields, text="O relatório de cada envio vai para o número do administrador (com DDI e DDD, só números, ex.: 5524999999999).",
+                 bg=WHITE, fg=TEXT, font=("Segoe UI", 8)).grid(row=2, column=0, columnspan=len(labels), sticky="w", padx=6, pady=(4, 0))
+        #the token is the TOKEN written in the myzap .env file, so it is filled from there if it wasnt saved yet
+        if not self.session_vars["api_token"].get():
+            self.session_vars["api_token"].set(self.read_myzap_token())
 
         #white box with a green border where the qr code appears
         box = tk.Frame(self.session_frame, bg=GREEN, padx=1, pady=1)
         box.pack()
-        self.qr_label = tk.Label(box, bg=WHITE, fg=TEXT, width=40, height=16,
+        self.qr_label = tk.Label(box, bg=WHITE, fg=TEXT, width=40, height=14,
                                  text="O QR Code vai aparecer aqui.", font=("Segoe UI", 10))
         self.qr_label.pack()
 
@@ -126,7 +146,7 @@ class App:
                                     command=self.generate_qr)
         self.qr_button.pack(side="left", padx=6)
         ttk.Button(buttons, text="Continuar", style="Outline.TButton",
-                   command=self.show_main_screen).pack(side="left", padx=6)
+                   command=self.continue_to_main).pack(side="left", padx=6)
 
         #shows which myzap folder is used, with a button to change it
         folder_row = tk.Frame(self.session_frame, bg=WHITE)
@@ -151,6 +171,46 @@ class App:
         if "myzap_folder" not in config and os.path.exists(os.path.join(BUNDLED_MYZAP, "package.json")):
             config["myzap_folder"] = BUNDLED_MYZAP
         return config
+
+    def read_myzap_token(self):
+        #reads the line TOKEN=... from the .env file inside the myzap folder
+        env_file = os.path.join(self.config.get("myzap_folder", ""), ".env")
+        try:
+            with open(env_file, encoding="utf-8", errors="replace") as f:
+                for line in f:
+                    key, _, value = line.partition("=")
+                    if key.strip() == "TOKEN":
+                        return value.split("#")[0].strip().strip('"').strip("'")
+        except OSError:
+            pass
+        return ""
+
+    def apply_session_settings(self):
+        #checks the 3 session fields, saves them for the next time and passes them to tax-notifier.py
+        values = {key: var.get().strip() for key, var in self.session_vars.items()}
+        if not all(values.values()):
+            messagebox.showwarning("Sessão", "Preencha o token da API, o nome da sessão, a chave da sessão "
+                                             "e o número do administrador.")
+            return False
+        #the number is sent to the api as it is, so it accepts only digits
+        values["admin"] = "".join(c for c in values["admin"] if c.isdigit())
+        if len(values["admin"]) < 12:
+            messagebox.showwarning("Número do administrador",
+                                   "Digite o número com DDI e DDD, ex.: 5524999999999.")
+            return False
+        self.session_vars["admin"].set(values["admin"])
+        self.config.update(values)
+        with open(CONFIG_FILE, "w", encoding="utf-8") as f:
+            json.dump(self.config, f, ensure_ascii=False, indent=2)
+        notifier.API_TOKEN = values["api_token"]
+        notifier.SESSION = values["session"]
+        notifier.SESSION_KEY = values["session_key"]
+        notifier.ADMIN = values["admin"]
+        return True
+
+    def continue_to_main(self):
+        if self.apply_session_settings():
+            self.show_main_screen()
 
     def choose_myzap_folder(self):
         folder = filedialog.askdirectory(title="Escolha a pasta do MyZap")
@@ -268,6 +328,8 @@ class App:
 
     def generate_qr(self):
         if self.qr_loading:
+            return
+        if not self.apply_session_settings():
             return
         self.qr_loading = True
         self.qr_button.state(["disabled"])
