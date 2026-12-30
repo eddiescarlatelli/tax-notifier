@@ -107,7 +107,7 @@ class App:
                      font=("Segoe UI", 10, "bold"), padx=12, pady=8,
                      text=f"O último envio parou em {info['when']} porque o WhatsApp desconectou. "
                           f"A sessão \"{info['session']}\" foi excluída e não pode ser usada de novo: "
-                          "digite um novo nome de sessão e uma nova chave e gere um novo QR Code."
+                          "digite um novo nome de sessão e gere um novo QR Code."
                      ).pack(fill="x", pady=(0, 8))
         tk.Label(self.session_frame,
                  text="1. Clique em \"Iniciar servidor\" e aguarde.\n"
@@ -120,8 +120,9 @@ class App:
         fields = tk.Frame(self.session_frame, bg=WHITE)
         fields.pack(pady=(0, 10))
         self.session_vars = {}
-        labels = [("api_token", "Token da API"), ("session", "Nome da sessão"), ("session_key", "Chave da sessão"),
-                  ("admin", "Número do administrador")]
+        #there is no session key field: myzap 2.0 replaces the session name with the session key on /start and /sendText,
+        #but getQrCode uses the name, so they only work when both are the same value
+        labels = [("api_token", "Token da API"), ("session", "Nome da sessão"), ("admin", "Número do administrador")]
         for col, (key, text) in enumerate(labels):
             tk.Label(fields, text=text, bg=WHITE, fg=GREEN_DARK,
                      font=("Segoe UI", 9, "bold")).grid(row=0, column=col, sticky="w", padx=6)
@@ -203,8 +204,7 @@ class App:
         #checks the 3 session fields, saves them for the next time and passes them to tax-notifier.py
         values = {key: var.get().strip() for key, var in self.session_vars.items()}
         if not all(values.values()):
-            messagebox.showwarning("Sessão", "Preencha o token da API, o nome da sessão, a chave da sessão "
-                                             "e o número do administrador.")
+            messagebox.showwarning("Sessão", "Preencha o token da API, o nome da sessão e o número do administrador.")
             return False
         #the session name becomes a folder inside myzap, so it only accepts simple characters
         if not re.fullmatch(r"[A-Za-z0-9_-]+", values["session"]):
@@ -223,12 +223,14 @@ class App:
             return False
         self.session_vars["admin"].set(values["admin"])
         self.config.update(values)
+        #the key field existed in an earlier version, the name is used as the key now
+        self.config.pop("session_key", None)
         #a new session was given, so the disconnect warning is no longer needed
         self.config.pop("last_disconnect", None)
         self.save_config()
         notifier.API_TOKEN = values["api_token"]
         notifier.SESSION = values["session"]
-        notifier.SESSION_KEY = values["session_key"]
+        notifier.SESSION_KEY = values["session"]
         notifier.ADMIN = values["admin"]
         return True
 
