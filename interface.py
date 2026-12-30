@@ -3,6 +3,7 @@ import importlib.util
 import json
 import os
 import queue
+import re
 import shutil
 import signal
 import subprocess
@@ -99,6 +100,15 @@ class App:
 
         tk.Label(self.session_frame, text="Conectar o WhatsApp", bg=WHITE, fg=GREEN_DARK,
                  font=("Segoe UI", 14, "bold")).pack(pady=(10, 4))
+        #warning that stays until a new session is created, also when the program is opened again
+        info = self.config.get("last_disconnect")
+        if info:
+            tk.Label(self.session_frame, bg=ERROR, fg=TEXT, wraplength=760, justify="left",
+                     font=("Segoe UI", 10, "bold"), padx=12, pady=8,
+                     text=f"O último envio parou em {info['when']} porque o WhatsApp desconectou. "
+                          f"A sessão \"{info['session']}\" foi excluída e não pode ser usada de novo: "
+                          "digite um novo nome de sessão e uma nova chave e gere um novo QR Code."
+                     ).pack(fill="x", pady=(0, 8))
         tk.Label(self.session_frame,
                  text="1. Clique em \"Iniciar servidor\" e aguarde.\n"
                       "2. Clique em \"Gerar QR Code\" e aguarde.\n"
@@ -172,6 +182,10 @@ class App:
             config["myzap_folder"] = BUNDLED_MYZAP
         return config
 
+    def save_config(self):
+        with open(CONFIG_FILE, "w", encoding="utf-8") as f:
+            json.dump(self.config, f, ensure_ascii=False, indent=2)
+
     def read_myzap_token(self):
         #reads the line TOKEN=... from the .env file inside the myzap folder
         env_file = os.path.join(self.config.get("myzap_folder", ""), ".env")
@@ -192,6 +206,15 @@ class App:
             messagebox.showwarning("Sessão", "Preencha o token da API, o nome da sessão, a chave da sessão "
                                              "e o número do administrador.")
             return False
+        #the session name becomes a folder inside myzap, so it only accepts simple characters
+        if not re.fullmatch(r"[A-Za-z0-9_-]+", values["session"]):
+            messagebox.showwarning("Sessão", "O nome da sessão pode ter só letras sem acento, números, - e _.")
+            return False
+        #a session that disconnected was deleted and myzap doesnt accept it again
+        if values["session"] in self.config.get("used_sessions", []):
+            messagebox.showwarning("Sessão", f"A sessão \"{values['session']}\" foi desconectada e não pode ser "
+                                             "usada de novo. Digite um nome novo.")
+            return False
         #the number is sent to the api as it is, so it accepts only digits
         values["admin"] = "".join(c for c in values["admin"] if c.isdigit())
         if len(values["admin"]) < 12:
@@ -200,8 +223,9 @@ class App:
             return False
         self.session_vars["admin"].set(values["admin"])
         self.config.update(values)
-        with open(CONFIG_FILE, "w", encoding="utf-8") as f:
-            json.dump(self.config, f, ensure_ascii=False, indent=2)
+        #a new session was given, so the disconnect warning is no longer needed
+        self.config.pop("last_disconnect", None)
+        self.save_config()
         notifier.API_TOKEN = values["api_token"]
         notifier.SESSION = values["session"]
         notifier.SESSION_KEY = values["session_key"]
@@ -222,8 +246,7 @@ class App:
                                  "Essa pasta não parece ser a do MyZap (não tem o arquivo package.json).")
             return None
         self.config["myzap_folder"] = folder
-        with open(CONFIG_FILE, "w", encoding="utf-8") as f:
-            json.dump(self.config, f, ensure_ascii=False, indent=2)
+        self.save_config()
         self.folder_var.set("Pasta do MyZap: " + folder)
         return folder
 
@@ -397,6 +420,8 @@ class App:
 
         body = tk.Frame(self.root, bg=WHITE)
         body.pack(fill="both", expand=True, padx=20, pady=16)
+        #kept so it can be closed when the user has to go back to the first screen
+        self.main_frame = body
 
         left = tk.Frame(body, bg=WHITE)
         left.pack(side="left", fill="y")
@@ -570,12 +595,54 @@ class App:
         sys.stdout = QueueWriter(self.queue)
         try:
             notifier.placas = dates
-            notifier.result_datasheet(file)
-            self.queue.put(("done", None))
+            result = notifier.result_datasheet(file)
+            if result == "disconnected":
+                session = notifier.SESSION
+                self.delete_session(session)
+                self.queue.put(("disconnected", session))
+            else:
+                self.queue.put(("done", None))
         except Exception as e:
             self.queue.put(("error", f"{type(e).__name__}: {e}"))
         finally:
             sys.stdout = old_stdout
+
+    def delete_session(self, session):
+        #runs in the worker thread: deletes the session in the api and then its folder, because myzap leaves the folder behind
+        notifier.delete_session()
+        folder = os.path.join(self.config.get("myzap_folder", ""), "instances", session)
+        if not session or not os.path.isdir(folder):
+            return
+        #chrome can take a few seconds to release the files after the logout, so it tries again
+        for _ in range(5):
+            try:
+                shutil.rmtree(folder)
+                print(f"Pasta da sessao excluida: {folder}")
+                return
+            except OSError:
+                time.sleep(3)
+        print(f"Nao foi possivel excluir a pasta {folder}, ela pode ser apagada manualmente")
+
+    def handle_disconnect(self, session):
+        #the session is marked as used, so it cant be typed again, and the fields are emptied for the new one
+        used = self.config.setdefault("used_sessions", [])
+        if session not in used:
+            used.append(session)
+        self.config["last_disconnect"] = {"session": session, "when": datetime.now().strftime("%d/%m/%Y às %H:%M")}
+        self.config.pop("session", None)
+        self.config.pop("session_key", None)
+        self.save_config()
+        notifier.SESSION = ""
+        notifier.SESSION_KEY = ""
+        messagebox.showerror("WhatsApp desconectado",
+                             "O WhatsApp desconectou durante o envio, que foi interrompido.\n\n"
+                             f"A sessão \"{session}\" foi excluída. A planilha foi salva e os números que não "
+                             "receberam a mensagem serão tentados no próximo envio.\n\n"
+                             "Crie uma nova sessão com outro nome e escaneie o QR Code de novo.")
+        #goes back to the first screen to create the new session
+        self.main_frame.destroy()
+        self.main_frame = None
+        self.show_session_screen()
 
     def poll_queue(self):
         #tkinter can only be changed from the main thread, so the worker sends messages through the queue
@@ -597,6 +664,9 @@ class App:
                     self.write_log(value)
                 elif kind == "done":
                     self.finish("Concluído. Relatório enviado ao administrador.")
+                elif kind == "disconnected":
+                    self.finish("Parado: WhatsApp desconectado.")
+                    self.handle_disconnect(value)
                 elif kind == "error":
                     self.write_log(f"\nERRO: {value}\n")
                     self.finish("Erro durante a execução.")

@@ -98,6 +98,23 @@ def get_qr_code():
     return None
 
 
+def delete_session():
+    #after a disconnect the myzap session cant be used again, so it is deleted (logs out whatsapp and erases it from the myzap database)
+    #the handler only reads the session from the body, the sessionkey is sent just in case
+    headers = {
+        "Content-Type": "application/json",
+        "apitoken": API_TOKEN,
+        "sessionkey": SESSION_KEY
+    }
+    try:
+        response = requests.post(f"{LOCAL_SERVER}/deleteSession", json={"session": SESSION}, headers=headers, timeout=60)
+        print(f"Excluindo a sessao {SESSION}: HTTP {response.status_code}")
+        return response.ok
+    except Exception as e:
+        print(f"Erro ao excluir a sessao: {e}")
+        return False
+
+
 #the file can be passed by the graphic interface, if not it uses the default path
 def result_datasheet(file = "D:\\Escritorio\\IPVA_2026_filtered.csv"):
 
@@ -134,6 +151,8 @@ def result_datasheet(file = "D:\\Escritorio\\IPVA_2026_filtered.csv"):
     #creating variables for error checking and taking out the year that is hardcoded
     #keeps the rows that failed in a row, so they can be cleared if the API disconnects
     failed_streak = []
+    #tells the interface if the run stopped because whatsapp disconnected
+    disconnected = False
     current_year = datetime.now().year
     tax_free = current_year - 15
 
@@ -220,6 +239,7 @@ def result_datasheet(file = "D:\\Escritorio\\IPVA_2026_filtered.csv"):
                 df.at[i, 'Status'] = ''
             #those rows were not really invalid, so they don't count in the report
             invalid -= len(failed_streak)
+            disconnected = True
 
             break
     
@@ -237,6 +257,8 @@ def result_datasheet(file = "D:\\Escritorio\\IPVA_2026_filtered.csv"):
 
     #saves the changes made in the datasheet back into the file        
     df.to_csv(file, index = False, sep=';', encoding='ISO-8859-1')
+
+    return "disconnected" if disconnected else "ok"
 
 
 if __name__ == "__main__":
