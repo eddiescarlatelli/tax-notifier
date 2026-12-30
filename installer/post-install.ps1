@@ -96,6 +96,13 @@ try {
     $env:PATH = "$NodeDir;$env:PATH"
     Invoke-Step "Instalando dependencias do MyZap (npm install)" $npm "install --no-audit --no-fund" $MyZapDir
 
+    #myzap 2.0 keeps the sessions in a sqlite database that has to be created before the first npm start
+    #(the same as its scripts/database.sh, which only runs on linux); both steps can be repeated without problems
+    New-Item -ItemType Directory -Force -Path (Join-Path $MyZapDir "database") | Out-Null
+    $npx = Join-Path $NodeDir "npx.cmd"
+    Invoke-Step "Criando o banco de dados do MyZap" $npx "--yes sequelize-cli@6 db:migrate" $MyZapDir
+    Invoke-Step "Criando o usuario inicial do MyZap" $npx "--yes sequelize-cli@6 db:seed:all" $MyZapDir
+
     #---------- shortcuts ----------
     #pythonw opens the interface without the black terminal window
     $shell = New-Object -ComObject WScript.Shell

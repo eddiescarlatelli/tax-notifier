@@ -1,4 +1,4 @@
-## Automated message system to remind clients of their IPVA (Brazilian tax for vehicles) through WhatsApp, using the MyZap API
+﻿## Automated message system to remind clients of their IPVA (Brazilian tax for vehicles) through WhatsApp, using the MyZap API
 
 This project was developed to easy the mass sending of notifications about this tax to the vehicle owners. The system processes a datasheet,
 verify numbers and sends personalized messages using WhatsApp
@@ -72,8 +72,8 @@ The `installer` folder builds a `setup.exe` for the end user. It installs Python
 
 To build it, on a Windows machine:
   1. Install [Inno Setup 6](https://jrsoftware.org/isdl.php);
-  2. Fill in `API_TOKEN`, `SESSION`, `SESSION_KEY` and `ADMIN` in `tax-notifier.py`;
-  3. Copy your working MyZap folder, with its `.env`, to `installer\myzap` (`node_modules` and `tokens` are left out automatically);
+  2. The API token, session, session key and administrator number are typed in the program's first screen;
+  3. MyZap is downloaded automatically (branch `myzap2.0` of billbarsch/myzap) with a `.env` made from its example (`TOKEN=123456`). To use another copy of MyZap, put it in `installer\myzap` before building (`node_modules`, `instances` and `database` are left out automatically);
   4. Optional: put an `icone.ico` next to `interface.py` to use it as the shortcut and installer icon;
   5. Run, inside the `installer` folder:
      - `powershell -ExecutionPolicy Bypass -File build.ps1`

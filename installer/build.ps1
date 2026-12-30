@@ -15,13 +15,33 @@ $here = $PSScriptRoot
 $deps = Join-Path $here "deps"
 New-Item -ItemType Directory -Force -Path $deps | Out-Null
 
-#---------- checks the myzap folder ----------
+#---------- myzap ----------
+#if there is no myzap in installer\myzap, it downloads the myzap2.0 branch from github (billbarsch/myzap)
+#to use another copy of myzap, put it in installer\myzap before running this script
 $myzap = Join-Path $here "myzap"
 if (-not (Test-Path (Join-Path $myzap "package.json"))) {
-    throw "Copy your working MyZap folder (with its .env) to $myzap before building."
+    $zip = Join-Path $deps "myzap-myzap2.0.zip"
+    if (-not (Test-Path $zip)) {
+        Write-Host "Downloading MyZap..."
+        Invoke-WebRequest -Uri "https://github.com/billbarsch/myzap/archive/refs/heads/myzap2.0.zip" -OutFile $zip -UseBasicParsing
+    }
+    $temp = Join-Path $deps "myzap-temp"
+    if (Test-Path $temp) { Remove-Item -Recurse -Force $temp }
+    if (Test-Path $myzap) { Remove-Item -Recurse -Force $myzap }
+    Expand-Archive -Path $zip -DestinationPath $temp
+    #the zip has the folder myzap-myzap2.0 inside
+    Move-Item -Path (Join-Path $temp "myzap-myzap2.0") -Destination $myzap
+    Remove-Item -Recurse -Force $temp
 }
-if (-not (Test-Path (Join-Path $myzap ".env"))) {
-    Write-Warning "installer\myzap has no .env file: the server will not start on the client's computer without it."
+
+#creates the .env from the example that comes with myzap: port 3333, TOKEN=123456 and the wppconnect engine
+$envFile = Join-Path $myzap ".env"
+if (-not (Test-Path $envFile)) {
+    $text = Get-Content -Raw (Join-Path $myzap ".env_exemplo")
+    $text = $text -replace "(?m)^ENGINE=.*$", "ENGINE=2"
+    #written without BOM, the dotenv library doesnt expect it
+    [IO.File]::WriteAllText($envFile, $text, (New-Object Text.UTF8Encoding $false))
+    Write-Host "Created installer\myzap\.env (TOKEN=123456)"
 }
 
 #---------- downloads python and node.js (only once) ----------

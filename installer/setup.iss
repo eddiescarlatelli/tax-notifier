@@ -44,9 +44,10 @@ Source: "..\tax-notifier.py"; DestDir: "{app}"; Flags: ignoreversion
 #if FileExists(AddBackslash(SourcePath) + "..\icone.ico")
 Source: "..\icone.ico"; DestDir: "{app}"; Flags: ignoreversion
 #endif
-; the MyZap that works with this program, copied to installer\myzap before building.
-; node_modules is rebuilt by npm install on the user's computer; tokens is your own WhatsApp session and must not go to the client
-Source: "myzap\*"; DestDir: "{app}\myzap"; Excludes: "node_modules,.git,tokens"; Flags: recursesubdirs createallsubdirs ignoreversion
+; MyZap, downloaded by build.ps1 (or a copy put in installer\myzap before building).
+; node_modules is rebuilt by npm install on the user's computer; instances, tokens and database hold WhatsApp sessions
+; of the computer where it was built, so they must not go to the client (the database is created by post-install.ps1)
+Source: "myzap\*"; DestDir: "{app}\myzap"; Excludes: "node_modules,.git,tokens,instances,database"; Flags: recursesubdirs createallsubdirs ignoreversion
 Source: "post-install.ps1"; DestDir: "{app}\setup"; Flags: ignoreversion
 ; the Python installer is kept so the uninstaller can remove Python too
 Source: "deps\{#PythonInstaller}"; DestDir: "{app}\setup"; Flags: ignoreversion
