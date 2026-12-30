@@ -7,7 +7,7 @@
   #define PythonVersion "3.12.10"
 #endif
 #ifndef NodeVersion
-  #define NodeVersion "20.18.1"
+  #define NodeVersion "22.24.0"
 #endif
 #define PythonInstaller "python-" + PythonVersion + "-amd64.exe"
 #define NodeZip "node-v" + NodeVersion + "-win-x64.zip"

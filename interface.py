@@ -356,7 +356,7 @@ class App:
             return
         self.qr_loading = True
         self.qr_button.state(["disabled"])
-        self.session_status.set("Iniciando a sessão... isso pode levar até 1 minuto.")
+        self.session_status.set("Abrindo o WhatsApp Web... na primeira vez isso pode levar até 3 minutos.")
         threading.Thread(target=self.qr_worker, args=(True,), daemon=True).start()
 
     def qr_worker(self, start):
@@ -365,7 +365,9 @@ class App:
             if start:
                 notifier.start_session()
             #instead of waiting a fixed 20 seconds like in the terminal, it keeps asking until the qr code is ready
-            for _ in range(30):
+            #myzap has to open its browser and load whatsapp web first, which took more than 1 minute on the client's computer,
+            #so it waits up to 3 minutes (90 x 2s)
+            for _ in range(90):
                 png = notifier.get_qr_code()
                 if png:
                     self.queue.put(("qr", png))

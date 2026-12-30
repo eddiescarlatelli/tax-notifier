@@ -1,9 +1,10 @@
 #builds installer\output\Instalador-Notificador-IPVA.exe on the developer's windows machine
 #usage, inside the installer folder:  powershell -ExecutionPolicy Bypass -File build.ps1
-#to use other versions:                powershell -ExecutionPolicy Bypass -File build.ps1 -NodeVersion 18.20.4
+#node 22.12 or newer is required: wppconnect uses puppeteer 25+, which only loads on it
+#to use other versions:                powershell -ExecutionPolicy Bypass -File build.ps1 -NodeVersion 22.24.0
 param(
     [string]$PythonVersion = "3.12.10",
-    [string]$NodeVersion = "20.18.1"
+    [string]$NodeVersion = "22.24.0"
 )
 
 $ErrorActionPreference = "Stop"
