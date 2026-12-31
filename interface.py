@@ -469,7 +469,9 @@ class App:
         row = tk.Frame(parent, bg=WHITE)
         row.pack(fill="x", pady=(0, 8))
 
-        self.file_var = tk.StringVar()
+        #the last spreadsheet used comes back selected, so the next day the user only clicks "Executar envio"
+        last_file = self.config.get("last_file", "")
+        self.file_var = tk.StringVar(value=last_file if os.path.exists(last_file) else "")
         entry = tk.Entry(row, textvariable=self.file_var, width=34, state="readonly",
                          readonlybackground=GREEN_LIGHT, fg=TEXT, relief="flat",
                          highlightthickness=1, highlightbackground=GREEN)
@@ -565,7 +567,12 @@ class App:
         path = filedialog.askopenfilename(title="Escolha a planilha",
                                           filetypes=[("Planilha CSV", "*.csv"), ("Todos os arquivos", "*.*")])
         if path:
-            self.file_var.set(path)
+            self.set_file(path)
+
+    def set_file(self, path):
+        self.file_var.set(path)
+        self.config["last_file"] = path
+        self.save_config()
 
     #---------- excluded companies ----------
 
@@ -628,7 +635,7 @@ class App:
         except Exception as e:
             messagebox.showerror("Planilha", f"Não foi possível preparar a planilha.\n\n{type(e).__name__}: {e}")
             return
-        self.file_var.set(output)
+        self.set_file(output)
         self.status_var.set("Planilha preparada e selecionada.")
         self.write_log(f"--- Planilha preparada: {datetime.now().strftime('%d/%m/%Y %H:%M:%S')} ---\n"
                        f"Linhas na planilha original: {stats['total']}\n"
@@ -637,6 +644,28 @@ class App:
                        f"Retiradas por estarem repetidas: {stats['duplicadas']}\n"
                        f"Linhas na planilha preparada: {stats['final']}\n"
                        f"Salva em: {output}\n\n")
+
+    def check_prepared(self, file):
+        #the progress (who already received) is saved only in the prepared spreadsheet, so sending from the original
+        #would send the message again to everyone; returns the file to use, or None to cancel
+        if file.lower().endswith("_tratada.csv"):
+            return file
+        prepared = treatment.treated_path(file)
+        if os.path.exists(prepared):
+            if messagebox.askyesno("Planilha já preparada",
+                                   "Essa planilha já foi preparada. O envio deve usar a planilha preparada, "
+                                   "que guarda quem já recebeu a mensagem.\n\n"
+                                   f"Usar a planilha preparada ({os.path.basename(prepared)})?"):
+                self.set_file(prepared)
+                return prepared
+            #sending from the original is not allowed, it would repeat the messages
+            return None
+        if messagebox.askyesno("Planilha não preparada",
+                               "Essa planilha ainda não foi preparada (empresas excluídas, repetidas e sem placa "
+                               "não foram retiradas). O recomendado é clicar em \"Preparar planilha\" antes.\n\n"
+                               "Continuar mesmo assim?"):
+            return file
+        return None
 
     def load_dates(self):
         #uses the saved dates if they exist, if not the ones written in tax-notifier.py
@@ -683,6 +712,9 @@ class App:
         file = self.file_var.get()
         if not file:
             messagebox.showwarning("Planilha", "Escolha a planilha (.csv) antes de executar.")
+            return
+        file = self.check_prepared(file)
+        if not file:
             return
         dates = self.read_dates()
         if dates is None:
