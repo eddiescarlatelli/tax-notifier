@@ -40,15 +40,16 @@ TEXT = "#1C2833"
 ERROR = "#F5B7B1"
 
 
-def load_notifier():
-    #the file name has a hyphen, so it cant be imported with a normal import
-    spec = importlib.util.spec_from_file_location("tax_notifier", os.path.join(BASE_DIR, "tax-notifier.py"))
+def load_module(name, file_name):
+    #the file names have a hyphen, so they cant be imported with a normal import
+    spec = importlib.util.spec_from_file_location(name, os.path.join(BASE_DIR, file_name))
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     return module
 
 
-notifier = load_notifier()
+notifier = load_module("tax_notifier", "tax-notifier.py")
+treatment = load_module("data_treatment", "data-treatment.py")
 
 
 class QueueWriter:
@@ -435,6 +436,7 @@ class App:
         self.build_file_picker(left)
         self.build_dates_table(left)
         self.build_run_area(left)
+        self.build_excluded_list(right)
         self.build_log(right)
 
     #---------- layout ----------
@@ -465,7 +467,7 @@ class App:
     def build_file_picker(self, parent):
         self.section_title(parent, "Planilha (.csv)")
         row = tk.Frame(parent, bg=WHITE)
-        row.pack(fill="x", pady=(0, 18))
+        row.pack(fill="x", pady=(0, 8))
 
         self.file_var = tk.StringVar()
         entry = tk.Entry(row, textvariable=self.file_var, width=34, state="readonly",
@@ -474,6 +476,11 @@ class App:
         entry.pack(side="left", ipady=5)
         ttk.Button(row, text="Procurar...", style="Outline.TButton",
                    command=self.choose_file).pack(side="left", padx=(8, 0))
+
+        #treats the spreadsheet that comes from the system (same as data-treatment.py) and selects the treated one
+        self.prepare_button = ttk.Button(parent, text="Preparar planilha", style="Outline.TButton",
+                                         command=self.prepare_datasheet)
+        self.prepare_button.pack(anchor="w", pady=(0, 18))
 
     def build_dates_table(self, parent):
         self.section_title(parent, "Datas de vencimento")
@@ -514,11 +521,38 @@ class App:
         tk.Label(parent, textvariable=self.status_var, bg=WHITE, fg=GREEN_DARK,
                  font=("Segoe UI", 9)).pack(anchor="w", pady=(6, 0))
 
+    def build_excluded_list(self, parent):
+        self.section_title(parent, "Empresas excluídas (não recebem mensagem)")
+        frame = tk.Frame(parent, bg=GREEN, padx=1, pady=1)
+        frame.pack(fill="x")
+        self.excluded_box = tk.Listbox(frame, height=5, bg=WHITE, fg=TEXT, relief="flat", font=("Segoe UI", 9),
+                                       selectbackground=GREEN, selectforeground=WHITE, activestyle="none")
+        scroll = ttk.Scrollbar(frame, command=self.excluded_box.yview)
+        self.excluded_box.configure(yscrollcommand=scroll.set)
+        scroll.pack(side="right", fill="y")
+        self.excluded_box.pack(side="left", fill="x", expand=True)
+        #the saved list, or the names that were written in data-treatment.py the first time
+        for name in self.config.get("excluded_names", treatment.DEFAULT_EXCLUDED):
+            self.excluded_box.insert("end", name)
+
+        row = tk.Frame(parent, bg=WHITE)
+        row.pack(fill="x", pady=(6, 16))
+        self.excluded_entry = tk.Entry(row, relief="flat", bg=WHITE, fg=TEXT, highlightthickness=1,
+                                       highlightbackground=GREEN, highlightcolor=GREEN_DARK)
+        self.excluded_entry.pack(side="left", fill="x", expand=True, ipady=4)
+        #enter also adds the name
+        self.excluded_entry.bind("<Return>", lambda event: self.add_excluded())
+        ttk.Button(row, text="Adicionar", style="Outline.TButton",
+                   command=self.add_excluded).pack(side="left", padx=(8, 0))
+        ttk.Button(row, text="Remover selecionada", style="Outline.TButton",
+                   command=self.remove_excluded).pack(side="left", padx=(8, 0))
+
     def build_log(self, parent):
         self.section_title(parent, "Andamento")
         frame = tk.Frame(parent, bg=GREEN, padx=1, pady=1)
         frame.pack(fill="both", expand=True)
-        self.log = tk.Text(frame, bg=WHITE, fg=TEXT, relief="flat", wrap="word",
+        #width is only the starting size (the default 80 characters made the window too wide), it grows with the window
+        self.log = tk.Text(frame, width=50, height=12, bg=WHITE, fg=TEXT, relief="flat", wrap="word",
                            font=("Consolas", 9), state="disabled", padx=8, pady=6)
         scroll = ttk.Scrollbar(frame, command=self.log.yview)
         self.log.configure(yscrollcommand=scroll.set)
@@ -532,6 +566,77 @@ class App:
                                           filetypes=[("Planilha CSV", "*.csv"), ("Todos os arquivos", "*.*")])
         if path:
             self.file_var.set(path)
+
+    #---------- excluded companies ----------
+
+    def excluded_names(self):
+        return list(self.excluded_box.get(0, "end"))
+
+    def save_excluded(self):
+        self.config["excluded_names"] = self.excluded_names()
+        self.save_config()
+
+    def add_excluded(self):
+        #the names in the spreadsheet are in capital letters, so the new name is too
+        name = " ".join(self.excluded_entry.get().split()).upper()
+        if not name:
+            return
+        if name in self.excluded_names():
+            messagebox.showinfo("Empresas excluídas", "Esse nome já está na lista.")
+            return
+        self.excluded_box.insert("end", name)
+        self.excluded_box.see("end")
+        self.excluded_entry.delete(0, "end")
+        self.save_excluded()
+
+    def remove_excluded(self):
+        selected = self.excluded_box.curselection()
+        if not selected:
+            messagebox.showinfo("Empresas excluídas", "Clique em um nome da lista para selecionar e depois em \"Remover selecionada\".")
+            return
+        name = self.excluded_box.get(selected[0])
+        if not messagebox.askyesno("Empresas excluídas", f"Tirar \"{name}\" da lista?\n\nEssa empresa vai voltar a receber mensagens."):
+            return
+        self.excluded_box.delete(selected[0])
+        self.save_excluded()
+
+    #---------- spreadsheet treatment ----------
+
+    def prepare_datasheet(self):
+        if self.running:
+            return
+        file = self.file_var.get()
+        if not file:
+            messagebox.showwarning("Planilha", "Escolha a planilha que veio do sistema antes de preparar.")
+            return
+        if file.lower().endswith("_tratada.csv"):
+            messagebox.showinfo("Planilha", "Essa planilha já foi preparada. Para preparar de novo, escolha a planilha original que veio do sistema.")
+            return
+        output = treatment.treated_path(file)
+        #the treated spreadsheet keeps the progress of the sending (Status column), so overwriting it starts everything again
+        if os.path.exists(output) and not messagebox.askyesno(
+                "Planilha já preparada",
+                f"Já existe uma planilha preparada:\n{os.path.basename(output)}\n\n"
+                "Se preparar de novo, o andamento do envio salvo nela (quem já recebeu) será perdido "
+                "e todos receberão a mensagem de novo.\n\nPreparar de novo mesmo assim?"):
+            return
+        try:
+            output, stats = treatment.treat_datasheet(file, self.excluded_names())
+        except KeyError as e:
+            messagebox.showerror("Planilha", f"A planilha não tem a coluna {e}. Confira se é a planilha certa.")
+            return
+        except Exception as e:
+            messagebox.showerror("Planilha", f"Não foi possível preparar a planilha.\n\n{type(e).__name__}: {e}")
+            return
+        self.file_var.set(output)
+        self.status_var.set("Planilha preparada e selecionada.")
+        self.write_log(f"--- Planilha preparada: {datetime.now().strftime('%d/%m/%Y %H:%M:%S')} ---\n"
+                       f"Linhas na planilha original: {stats['total']}\n"
+                       f"Retiradas sem placa: {stats['sem_placa']}\n"
+                       f"Retiradas da lista de empresas excluídas: {stats['empresas']}\n"
+                       f"Retiradas por estarem repetidas: {stats['duplicadas']}\n"
+                       f"Linhas na planilha preparada: {stats['final']}\n"
+                       f"Salva em: {output}\n\n")
 
     def load_dates(self):
         #uses the saved dates if they exist, if not the ones written in tax-notifier.py
@@ -589,6 +694,7 @@ class App:
 
         self.running = True
         self.run_button.state(["disabled"])
+        self.prepare_button.state(["disabled"])
         self.status_var.set("Enviando... isso pode levar algumas horas.")
         self.write_log(f"--- Início: {datetime.now().strftime('%d/%m/%Y %H:%M:%S')} ---\n")
         threading.Thread(target=self.worker, args=(file, dates), daemon=True).start()
@@ -682,6 +788,7 @@ class App:
     def finish(self, message):
         self.running = False
         self.run_button.state(["!disabled"])
+        self.prepare_button.state(["!disabled"])
         self.status_var.set(message)
         self.write_log(f"--- Fim: {datetime.now().strftime('%d/%m/%Y %H:%M:%S')} ---\n\n")
 

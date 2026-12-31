@@ -41,6 +41,7 @@ Name: "brazilianportuguese"; MessagesFile: "compiler:Languages\BrazilianPortugue
 [Files]
 Source: "..\interface.py"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\tax-notifier.py"; DestDir: "{app}"; Flags: ignoreversion
+Source: "..\data-treatment.py"; DestDir: "{app}"; Flags: ignoreversion
 #if FileExists(AddBackslash(SourcePath) + "..\icone.ico")
 Source: "..\icone.ico"; DestDir: "{app}"; Flags: ignoreversion
 #endif
